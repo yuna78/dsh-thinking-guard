@@ -3,6 +3,23 @@
 本文件记录 `dsh-plugin-thinking-guard` 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.4.2] — 2026-12-06
+
+另一台机器上看到的写法：聊天模板自己的调用 token 被当成文字吐进正文，turn 停下。
+
+### Fixed
+
+- `<｜｜tool▁call▁begin｜｜>bash<｜｜tool▁sep｜｜>{"command": …}` 这类模板调用（竖线一条或两条，`▁` 或 `_`，
+  结束 token 可有可无）补发成真调用；参数按 JSON 括号配对找结尾。旧模板 `function<｜tool▁sep｜>NAME` +
+  ```` ```json ```` 代码块也认。工具不存在、JSON 坏掉、参数没写完就被下一个 token 打断的，只删不执行。
+- 孤立的模板 token（begin 后面直接是正文、`<｜｜tool_calls▁begin｜｜>`、`<｜｜tool▁call｜｜>`、`tool▁call▁end`）删掉；
+  两条竖线的 `<｜｜…｜｜>` 特殊 token 和 `<｜｜User｜｜>` 角色 token 与一条竖线的同样处理。
+
+### Verified
+
+- 回放 3 个会话：0.4.1 的两个回放会话输出完全不变；另一个 3493 条消息的会话只有 1 条变化
+  （真调用前的 token 残渣被删掉，真调用不重复）。新增 5 个测试，共 61 个。
+
 ## [0.4.1] — 2026-12-06
 
 回放同一个长会话时还剩下的几种残留。

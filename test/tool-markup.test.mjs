@@ -492,3 +492,55 @@ test('a text block that is one bare tag is dropped when more follows, kept when 
   assert.deepEqual((await run(response('</continue>'))).view, [{ type: 'text', text: '</continue>' }])
   assert.deepEqual((await run(response('</div>', { extra: CREATE, finish: 'tool-calls' }))).view[0], { type: 'text', text: '</div>' })
 })
+
+// ---- chat-template tool tokens -------------------------------------------------
+
+const BEGIN = '<｜｜tool▁call▁begin｜｜>'
+const SEP = '<｜｜tool▁sep｜｜>'
+const NATIVE = `明白，现在开始修复 !110。\n\n${BEGIN}先看脚本要求，然后跑校验。\n\n`
+  + `${BEGIN}${BEGIN}bash${SEP}{"command": "cd /tmp/w && ls scripts/ | head -20", "description": "Check record"}\n\n`
+  + `${BEGIN}${BEGIN}bash${SEP}{"command": "git diff --stat", "description": "Show diff stat"}\n\n`
+
+test('template tool tokens (<｜｜tool▁call▁begin｜｜>bash<｜｜tool▁sep｜｜>{json}) run as real calls', async () => {
+  for (const size of [1, 4, 1000]) {
+    const { view, finish } = await run(response(NATIVE, { size, replayState: {
+      response: { kind: 'pi-ai', version: 2, api: 'a', provider: 'p', model: 'm', stopReason: 'stop' },
+      blocks: [{ type: 'text' }],
+    } }))
+    assert.deepEqual(view, [
+      { type: 'text', text: '明白，现在开始修复 !110。\n\n先看脚本要求，然后跑校验。' },
+      { type: 'tool-call', name: 'bash', args: { command: 'cd /tmp/w && ls scripts/ | head -20', description: 'Check record' } },
+      { type: 'tool-call', name: 'bash', args: { command: 'git diff --stat', description: 'Show diff stat' } },
+    ], `size ${size}`)
+    assert.equal(finish.replayState.response.stopReason, 'toolUse')
+  }
+})
+
+test('stray template tokens before a real call are removed; the real call is not doubled', async () => {
+  const residue = '<｜｜tool▁call▁begin｜｜><｜｜tool_calls▁begin｜｜><｜｜tool▁call｜｜>\n\n'
+  const { view } = await run(response(residue, { size: 2, extra: CREATE, finish: 'tool-calls' }))
+  assert.deepEqual(view, [{ type: 'tool-call', name: 'read', args: { file_path: 'a' } }])
+})
+
+test('intact single-bar tokens, end tokens and the older fenced form are recognized', async () => {
+  const intact = '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>read<｜tool▁sep｜>{"file_path": "a.txt", "limit": 5}<｜tool▁call▁end｜><｜tool▁calls▁end｜>'
+  assert.deepEqual((await run(response(intact, { size: 3 }))).view, [{ type: 'tool-call', name: 'read', args: { file_path: 'a.txt', limit: 5 } }])
+  const fenced = '<｜tool▁calls▁begin｜><｜tool▁call▁begin｜>function<｜tool▁sep｜>read\n```json\n{"file_path": "b.txt"}\n```<｜tool▁call▁end｜><｜tool▁calls▁end｜>'
+  assert.deepEqual((await run(response(fenced, { size: 2 }))).view, [{ type: 'tool-call', name: 'read', args: { file_path: 'b.txt' } }])
+})
+
+test('template-token calls with an unknown tool, broken or cut-off JSON are removed, not run', async () => {
+  const text = `${BEGIN}deploy${SEP}{"env": "prod"}\n${BEGIN}bash${SEP}{"command": "ls", \n`
+    + `${BEGIN}read${SEP}{"file_path": "ok.txt"}\n${BEGIN}read${SEP}{file_path: x}\n完成。`
+  const { view } = await run(response(text, { size: 5 }))
+  assert.deepEqual(view, [
+    { type: 'text', text: '完成。' },
+    { type: 'tool-call', name: 'read', args: { file_path: 'ok.txt' } },
+  ])
+})
+
+test('template tokens inside code are left alone; toolMarkup off keeps them', async () => {
+  const code = '模板长这样：\n\n```\n<｜tool▁call▁begin｜>bash<｜tool▁sep｜>{"command": "ls"}\n```'
+  assert.deepEqual((await run(response(code))).view, [{ type: 'text', text: code }])
+  assert.deepEqual((await run(response(NATIVE), { toolMarkup: 'off', leadWrappers: false })).view, [{ type: 'text', text: NATIVE }])
+})

@@ -41,7 +41,8 @@ DSH 的 LLM 适配层只会从 `reasoning_content` / `reasoning` / `reasoning_te
 中转应该把它解析成 OpenAI 的 `tool_calls`，但有一部分响应没解析，原样塞进了 `content`，
 特殊 token 还常被弄坏成 `<｜｜DSML｜｜>` 残渣，或者干脆只剩 `<invoke name="bash">`。
 模型有时也会写成别家的格式：`<usage tool="bash">`、`<edit><parameter …>`、
-`<tool_call>{json}</tool_call>`、`<function_call>bash</function_call><function_parameter …>`（0.4.0 起）。
+`<tool_call>{json}</tool_call>`、`<function_call>bash</function_call><function_parameter …>`（0.4.0 起），
+或者把聊天模板自己的调用 token 当文字吐出来：`<｜｜tool▁call▁begin｜｜>bash<｜｜tool▁sep｜｜>{json}`（0.4.2 起）。
 
 后果：agent loop 只执行真正的 tool-call 块，看到的只有文字，就判定回答结束，
 **turn 提前收工**，用户只好打「请继续」；这段标记还会作为正文回放给模型，越学越多。
@@ -61,6 +62,10 @@ DSH 的 LLM 适配层只会从 `reasoning_content` / `reasoning` / `reasoning_te
   或不带 `name` 的 `<invoke>`）：只有当这组参数名**恰好只对得上一个**工具（参数都在它的 schema 里、
   必填参数都写了）时才补发，对不上或对得上好几个就原样不动（0.4.1 起）。
 - 不带 `name`、后面也不是参数的 `<invoke>` 只删掉这个标签。
+- 模板调用 token（`<｜tool▁call▁begin｜>NAME<｜tool▁sep｜>{json}`，竖线常被写成两条、`▁` 常变成 `_`，
+  结束 token 常常没有）：按 JSON 括号配对找到参数结尾，补发成真调用；旧模板的
+  `function<｜tool▁sep｜>NAME` + ```` ```json ```` 代码块也认。工具不存在、JSON 坏掉或没写完的只删不执行；
+  后面跟着正文的孤立 begin token、`tool▁sep`、`tool▁call▁end` 等残渣直接删掉（0.4.2 起）。
 - 代码块和行内代码里的标记一律不动；未知工具名、`<bash>ls</bash>` 这种简写、普通的尖括号也不动。
 - `max-tokens` / 出错 / 中断的响应不补发调用。
 
@@ -127,7 +132,7 @@ dsh plugin --profile <profile> add dsh-plugin-thinking-guard
 包还没上 npm 时，直接装 tarball：
 
 ```sh
-dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.1.tgz
+dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.2.tgz
 ```
 
 ## 配置（`cordis.patch.yml` 的 `config`）

@@ -40,7 +40,8 @@ The same relays also drop DeepSeek's **native tool calls**. The model emits DSML
 The relay is supposed to parse that into OpenAI `tool_calls`, but some responses skip it and push the raw
 markup into `content` — often with the special tokens mangled into `<｜｜DSML｜｜>` fragments, or reduced to a
 bare `<invoke name="bash">`. Models also borrow other formats: `<usage tool="bash">`,
-`<edit><parameter …>`, `<tool_call>{json}</tool_call>`, `<function_call>bash</function_call><function_parameter …>` (0.4.0+).
+`<edit><parameter …>`, `<tool_call>{json}</tool_call>`, `<function_call>bash</function_call><function_parameter …>` (0.4.0+),
+or the chat template's own call tokens written out as text: `<｜｜tool▁call▁begin｜｜>bash<｜｜tool▁sep｜｜>{json}` (0.4.2+).
 
 The consequence: the agent loop only executes real tool-call blocks, so it sees plain text, decides the
 answer is finished, and **ends the turn early**. You type "continue"; the markup is replayed back to the
@@ -60,6 +61,11 @@ The second stage (`lib/tool-markup.js`) runs in the same `llm/stream` waterfall 
   or an `<invoke>` without `name`) is salvaged only when its parameter names fit **exactly one** tool (every
   parameter is in that tool's schema and every required one is present); otherwise it is left alone (0.4.1+).
 - An `<invoke>` with no `name` and no parameters after it only loses the tag.
+- Template call tokens (`<｜tool▁call▁begin｜>NAME<｜tool▁sep｜>{json}`, often with doubled bars, `_` for `▁`
+  and no closing token) are salvaged: the arguments end where the JSON braces balance. The older
+  `function<｜tool▁sep｜>NAME` + fenced ```` ```json ```` form works too. An unknown tool or broken / unfinished JSON
+  is removed, not run; a stray begin token before prose, `tool▁sep`, `tool▁call▁end` and similar residue is
+  removed (0.4.2+).
 - Markup inside code fences and inline code is never touched; unknown tool names, shorthands like
   `<bash>ls</bash>` and ordinary angle brackets are left alone.
 - Responses that ended with `max-tokens` / an error / an abort get no salvaged calls.
@@ -135,7 +141,7 @@ dsh plugin --profile <profile> add dsh-plugin-thinking-guard
 Or install from a tarball when the package is not on the registry yet:
 
 ```sh
-dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.1.tgz
+dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.2.tgz
 ```
 
 
