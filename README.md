@@ -1,6 +1,7 @@
 # dsh-plugin-thinking-guard
 
-把「泄漏进正文的思考」改回 reasoning 块；把「漏成正文的工具调用」改回真正的工具调用。
+把「泄漏进正文的思考」改回 reasoning 块；把「漏成正文的工具调用」改回真正的工具调用；
+模型替用户往下编的对话，在编的地方截掉。
 
 [![npm](https://img.shields.io/npm/v/dsh-plugin-thinking-guard.svg)](https://www.npmjs.com/package/dsh-plugin-thinking-guard)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -40,7 +41,7 @@ DSH 的 LLM 适配层只会从 `reasoning_content` / `reasoning` / `reasoning_te
 中转应该把它解析成 OpenAI 的 `tool_calls`，但有一部分响应没解析，原样塞进了 `content`，
 特殊 token 还常被弄坏成 `<｜｜DSML｜｜>` 残渣，或者干脆只剩 `<invoke name="bash">`。
 模型有时也会写成别家的格式：`<usage tool="bash">`、`<edit><parameter …>`、
-`<tool_call>{json}</tool_call>`。
+`<tool_call>{json}</tool_call>`、`<function_call>bash</function_call><function_parameter …>`（0.4.0 起）。
 
 后果：agent loop 只执行真正的 tool-call 块，看到的只有文字，就判定回答结束，
 **turn 提前收工**，用户只好打「请继续」；这段标记还会作为正文回放给模型，越学越多。
@@ -85,6 +86,29 @@ DSH 的 LLM 适配层只会从 `reasoning_content` / `reasoning` / `reasoning_te
 
 `tags` 配置现在也接受中文标签名（例如 `思考`），写进去的标签按第一类规则处理（开头即视为思考）。
 
+## 第四类泄漏：模型自己往下编对话（0.4.0 起）
+
+中转把整段对话压成一份带标签的文字记录喂给模型时，模型会顺着这份记录往下写：先用文字写一个
+调用，然后替用户写一句「请继续」，再替自己编「工具一直没返回结果」，一路写到输出上限：
+
+```
+<function_call>bash</function_call> <function_parameter name="command">grep -rn …</function_parameter> </function_call>
+</assistant_message> <user_message> 请继续 </user_message> <assistant_message> <thinking>Still no tool output…</thinking> …
+```
+
+界面上就是一屏标签，最后报「已达到输出 token 上限」。那个调用其实从来没执行，模型却以为它执行过了。
+
+第四道过滤（`fakeTurns`，在 `lib/tool-markup.js` 里）这样处理：
+
+- 回答在**模型开始编下一轮**的位置截断：`</assistant_message>` 后面紧跟另一个轮次标签、一段完整的
+  `<user_message>…</user_message>`（或 `<function_results>`、`<tool_response>` 等）、
+  或者以文字出现的 DeepSeek 角色 token `<｜User｜>` / `<｜Assistant｜>`。截断点之后的正文和后面所有的块都丢掉。
+- 截断点之前的 `<function_call>` 调用按第二类规则补发成真调用。
+- 这次响应是因为编下去才撞上输出上限的，所以截断后把结束原因改成「工具调用」（有调用时）或「正常结束」，
+  turn 接着跑，不再显示「已达到输出 token 上限」。回放元数据的 `stopReason` 一起改。
+- 回答开头的 `<assistant_message>` 只去掉标签；回答最后多出来的一个 `</assistant_message>` 也只去掉标签。
+- 代码块、行内代码里的标签不动；正文里单独提到 `<user_message>`、没有成对闭合的，不动。
+
 ## 安装
 
 DSH 里打开 **设置 → 插件 → Add plugin**，搜 npm 包名 **`dsh-plugin-thinking-guard`**，装好后刷新页面。
@@ -99,7 +123,7 @@ dsh plugin --profile <profile> add dsh-plugin-thinking-guard
 包还没上 npm 时，直接装 tarball：
 
 ```sh
-dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.3.0.tgz
+dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.0.tgz
 ```
 
 ## 配置（`cordis.patch.yml` 的 `config`）
@@ -112,6 +136,7 @@ dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.3.0.tgz
 | `midStream` | `false` | 只认整块开头的泄漏标签（本次事故形态）。设 `true` 后正文中间的标签也切开，代价是回答里讨论这个写法时会被误判。 |
 | `leadWrappers` | `true` | 第三道过滤：整块被自造标签包住的独白。`false` 关掉。 |
 | `toolMarkup` | `salvage` | `salvage`：删掉正文里的伪调用，没有真调用时补发成真调用。`strip`：只删不执行。`off`：关掉第二道过滤。 |
+| `fakeTurns` | `true` | 第四道过滤：模型替用户往下编对话时，在编的地方截断回答。`false` 关掉。 |
 | `debug` | `false` | 每次改写打一行 `console.warn`，排查用。 |
 
 改配置后由 profile 的 patch 层覆盖，升级插件不会丢。
@@ -132,7 +157,10 @@ dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.3.0.tgz
   单独一个 `<continue>`）不处理，没有可靠规则区分它们和正常 XML。
 - 回答开头不加代码块、直接写一个自定义元素（例如 `<my-widget>…</my-widget>`）并包住整个回答时，
   标签会被去掉。展示代码请放进代码块。
-- 不改变 `finish`、`usage`、工具调用与 block 顺序；纯正文的普通回答走快路径，字节级不变。
+- 只有一种情况会改 `finish`：回答被第四道过滤截断、且原本是撞上输出上限结束的。其余情况不改 `finish`、`usage`、
+  工具调用与 block 顺序；纯正文的普通回答走快路径，字节级不变。
+- 截断时丢掉的是模型编的后续轮次，不会保留。正文里不加反引号、成对写出 `<user_message>…</user_message>`
+  来讲模板格式时，也会在那里截断；讨论这种写法请放进行内代码或代码块。
 - 不替你换上游，也不改模型参数。根治仍然在中转侧（让后端把思考放进 `reasoning_content`）。
 
 ## 怎么确认它真的生效
@@ -181,5 +209,6 @@ npm test        # node --test test/*.test.mjs
 0.2.0 用某个卡住会话的 669 条真实 assistant 消息做过回放：每条消息按 1 字符、7 字符、
 随机长度切成流，喂给 `guardStream`。结果：14 个卡住的 turn 全部补发出了工具调用，638 条正常消息
 字节不变，几种切分方式结果完全一致，改写后正文里没有残留标记。0.3.0 又回放了另一个会话：
-`<概述>` 那条变成思考块、后面的建任务调用不变；在 59c77c51 上，这条规则只影响了 3 条消息，
-都是 `<bash>…</bash>` 草稿。
+`<概述>` 那条变成思考块、后面的建任务调用不变；在第一个会话上，这条规则只影响了 3 条消息，
+都是 `<bash>…</bash>` 草稿。0.4.0 把截图里的「自己往下编对话」形态写成了单测（含 1/3/7 字符切流），
+两个旧会话的回放结果与 0.3.0 逐条一致。

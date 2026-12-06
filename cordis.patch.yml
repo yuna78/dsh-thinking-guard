@@ -17,6 +17,9 @@
 #             这次响应没有真正的工具调用时，把它们补发成真正的工具调用，turn 不再提前结束。默认。
 #   strip   —— 只删不执行。
 #   off     —— 关掉这道过滤。
+# fakeTurns:
+#   默认 true。模型顺着对话记录替用户往下编（</assistant_message> <user_message>请继续</user_message> …）时，
+#   在编的地方截断回答，前面写成文字的调用补发成真调用；因此撞上输出上限的响应改成正常结束，turn 接着跑。false 关掉。
 # leadWrappers:
 #   默认 true。正文块一开头就被一个模型自造的标签（如 <概述>）整块包住时：后面紧跟工具调用
 #   或别的块 → 当作开工前的独白，变成思考块；整个回答就这一块 → 只去掉标签。false 关掉。
@@ -35,5 +38,6 @@
           - thought
         midStream: false
         toolMarkup: salvage
+        fakeTurns: true
         leadWrappers: true
         debug: false

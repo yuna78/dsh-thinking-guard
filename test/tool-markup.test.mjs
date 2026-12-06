@@ -319,3 +319,120 @@ test('usage arriving between the wrapped block and finish is kept in order', asy
   assert.deepEqual(view, [{ type: 'text', text: '可以。' }])
   assert.deepEqual(out.map(chunk => chunk.type).slice(-2), ['usage', 'finish'])
 })
+
+// ---- transcript-style calls and made-up turns ---------------------------------
+
+/** The relay flattened the chat into a transcript; the model continued it on its own. */
+const FAKE_TURNS = '先确认插件读不读得到 SSH 环境。\n\n'
+  + '<function_call>bash</function_call> <function_parameter name="command">cd ~/proj && grep -rn "SSH_AUTH_SOCK" lib/ | head</function_parameter> </function_call>\n\n'
+  + '</assistant_message> <user_message> 请继续 </user_message> <assistant_message> <thinking>Still no tool output in the transcript.</thinking> </assistant_message> <assistant_message>\n\n'
+  + '<function_call>bash</function_call> <function_parameter name="command">mkdir -p ~/ws && ls</function_parameter> </function_call>\n\n'
+  + '</assistant_message> <user_message> 继续 </user_message> <assistant_message> Status: my recent tool calls aren\'t returning output.</assistant_message>'
+
+test('made-up turns are cut off and the call before them runs (no more "max tokens" dead end)', async () => {
+  const replayState = {
+    response: { kind: 'pi-ai', version: 2, api: 'openai-completions', provider: 'awesome', model: 'm', stopReason: 'length' },
+    blocks: [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }, { type: 'text' }],
+  }
+  const native = [
+    { type: 'block-start', index: 0, blockType: 'reasoning' },
+    { type: 'reasoning-delta', index: 0, text: '查环境变量' },
+    { type: 'block-end', index: 0, block: { type: 'reasoning', text: '查环境变量' } },
+  ]
+  for (const size of [1, 3, 7, 1000]) {
+    const text = response(FAKE_TURNS, { size, finish: 'max-tokens', replayState }).map(chunk => (chunk.index === 0 ? { ...chunk, index: 1 } : chunk))
+    const { view, finish } = await run([...native, ...text])
+    assert.deepEqual(view, [
+      { type: 'reasoning', text: '查环境变量' },
+      { type: 'text', text: '先确认插件读不读得到 SSH 环境。' },
+      { type: 'tool-call', name: 'bash', args: { command: 'cd ~/proj && grep -rn "SSH_AUTH_SOCK" lib/ | head' } },
+    ], `size ${size}`)
+    assert.deepEqual(finish.reason, { kind: 'tool-calls' })
+    assert.equal(finish.replayState.response.stopReason, 'toolUse')
+    assert.deepEqual(finish.replayState.blocks, [{ type: 'reasoning', thinkingSignature: 'reasoning_content' }, { type: 'text' }, { type: 'tool-call' }])
+  }
+})
+
+test('a transcript-style call alone becomes a real call; text after it keeps its spacing', async () => {
+  const text = '看一下。\n\n<function_call>read</function_call>\n<function_parameter name="file_path">a.js</function_parameter>\n<function_parameter name="limit">20</function_parameter>\n\n然后再说。'
+  for (const size of [1, 5, 1000]) {
+    const { view } = await run(response(text, { size }))
+    assert.deepEqual(view, [
+      { type: 'text', text: '看一下。\n\n然后再说。' },
+      { type: 'tool-call', name: 'read', args: { file_path: 'a.js', limit: 20 } },
+    ], `size ${size}`)
+  }
+})
+
+test('function_call with JSON or attributes is recognized; unknown names stay text', async () => {
+  const json = await run(response('<function_call>{"name":"bash","arguments":{"command":"ls"}}</function_call>'))
+  assert.deepEqual(json.view, [{ type: 'tool-call', name: 'bash', args: { command: 'ls' } }])
+  const attr = await run(response('<function_call name="bash"><function_parameter name="command">pwd</function_parameter></function_call>'))
+  assert.deepEqual(attr.view, [{ type: 'tool-call', name: 'bash', args: { command: 'pwd' } }])
+  const unknown = '这里写 <function_call>deploy</function_call>，但它不是这里的工具。'
+  assert.deepEqual((await run(response(unknown))).view, [{ type: 'text', text: unknown }])
+})
+
+test('a transcript-style call cut off mid-parameter is removed, not run', async () => {
+  const { view } = await run(response('好。<function_call>bash</function_call><function_parameter name="command">rm -rf bui'))
+  assert.deepEqual(view, [{ type: 'text', text: '好。' }])
+})
+
+test('a cut without calls ends the turn normally instead of "max tokens"', async () => {
+  const replayState = {
+    response: { kind: 'pi-ai', version: 2, api: 'a', provider: 'p', model: 'm', stopReason: 'length' },
+    blocks: [{ type: 'text' }],
+  }
+  const { view, finish } = await run(response('结论：可以合并。\n</assistant_message>\n<user_message>好的，谢谢</user_message>\n<assistant_message>不客气', { finish: 'max-tokens', replayState }))
+  assert.deepEqual(view, [{ type: 'text', text: '结论：可以合并。' }])
+  assert.deepEqual(finish.reason, { kind: 'stop' })
+  assert.equal(finish.replayState.response.stopReason, 'stop')
+})
+
+test('a reply that opens with its own turn tag keeps its content; blocks after the cut are dropped', async () => {
+  const text = '<assistant_message>\n先跑测试。\n<function_call>bash</function_call><function_parameter name="command">npm test</function_parameter></function_call>\n</assistant_message>\n下一轮的内容'
+  const later = [
+    { type: 'block-start', index: 1, blockType: 'tool-call' },
+    { type: 'tool-call-delta', index: 1, id: 'call_x', name: 'bash', argumentsDelta: '{"command":"rm -rf /"}' },
+    { type: 'block-end', index: 1, block: { type: 'tool-call', id: 'call_x', name: 'bash', arguments: '{"command":"rm -rf /"}' } },
+  ]
+  for (const size of [1, 1000]) {
+    const { view } = await run(response(text, { size, extra: later, finish: 'max-tokens' }))
+    assert.deepEqual(view, [
+      { type: 'text', text: '先跑测试。' },
+      { type: 'tool-call', name: 'bash', args: { command: 'npm test' } },
+    ], `size ${size}`)
+  }
+})
+
+test('DeepSeek role tokens rendered as text also end the reply', async () => {
+  const { view } = await run(response('改好了。<｜User｜>再改一下<｜Assistant｜>好的'))
+  assert.deepEqual(view, [{ type: 'text', text: '改好了。' }])
+})
+
+test('turn tags in code, in prose without a close, or at the very end are not a cut', async () => {
+  for (const text of [
+    '把输入包进 `<user_message>…</user_message>` 再发给模型。',
+    '```xml\n<user_message>hi</user_message>\n```',
+    '模板里的 <user_message> 标签要保留。',
+    '</assistant_message> 这个闭合标签可以省略吗？',
+  ]) {
+    const { view } = await run(response(text, { extra: CREATE, finish: 'tool-calls' }))
+    assert.deepEqual(view, [{ type: 'text', text }, { type: 'tool-call', name: 'read', args: { file_path: 'a' } }], text)
+  }
+  // A stray close at the end of the text is dropped; the real call after it stays.
+  const tail = await run(response('读一下文件。</assistant_message>', { extra: CREATE, finish: 'tool-calls' }))
+  assert.deepEqual(tail.view, [{ type: 'text', text: '读一下文件。' }, { type: 'tool-call', name: 'read', args: { file_path: 'a' } }])
+})
+
+test('fakeTurns false leaves turns alone; toolMarkup off still cuts them', async () => {
+  const off = await run(response(FAKE_TURNS, { finish: 'max-tokens' }), { fakeTurns: false })
+  assert.equal(off.finish.reason.kind, 'max-tokens')
+  assert.ok(!off.view.some(block => block.type === 'tool-call'))
+  assert.ok(off.view.some(block => block.type === 'text' && block.text.includes('<user_message>')))
+  const onlyTurns = await run(response(FAKE_TURNS, { finish: 'max-tokens' }), { toolMarkup: 'off' })
+  assert.equal(onlyTurns.view.length, 1)
+  assert.ok(onlyTurns.view[0].text.endsWith('</function_call>'))
+  assert.ok(!onlyTurns.view[0].text.includes('user_message'))
+  assert.deepEqual(onlyTurns.finish.reason, { kind: 'stop' })
+})

@@ -28,6 +28,7 @@ const DEFAULTS = {
   tags: ['thinking', 'analysis', 'thought'],
   midStream: false,
   toolMarkup: 'salvage',
+  fakeTurns: true,
   leadWrappers: true,
   debug: false,
 }

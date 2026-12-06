@@ -3,6 +3,30 @@
 本文件记录 `dsh-plugin-thinking-guard` 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.4.0] — 2026-12-06
+
+第四类泄漏：中转把对话压成带标签的文字记录后，模型顺着记录替用户往下编，一直写到输出上限。
+
+### Added
+
+- 新的伪调用写法 `<function_call>bash</function_call><function_parameter name="…">…</function_parameter></function_call>`
+  （也认 `<function_call>{json}</function_call>` 和 `<function_call name="…">`），按第二类规则删掉并补发。
+  参数还没写完就断掉的调用只删不执行。
+- 配置 `fakeTurns`（默认 `true`）：回答在模型开始编下一轮的位置截断——`</assistant_message>` 后紧跟另一个轮次标签、
+  成对闭合的 `<user_message>…</user_message>` / `<function_results>` / `<tool_response>` 等，或以文字出现的
+  `<｜User｜>` / `<｜Assistant｜>`。截断点之后的正文和后续所有块都丢掉。回答开头的 `<assistant_message>`、
+  结尾多出的一个 `</assistant_message>` 只去标签。`toolMarkup: off` 时这道过滤照样生效。
+
+### Changed
+
+- 被截断的响应如果原本以 `max-tokens` 结束，`finish` 改成 `tool-calls`（有调用时）或 `stop`，
+  这样截断点之前的调用会执行、turn 接着跑；回放元数据里的 `stopReason` 同步改成 `toolUse` / `stop`。
+  这是插件唯一会改 `finish` 的情况。
+
+### Verified
+
+- 截图里的形态写成单测，按 1 / 3 / 7 字符切流结果一致；两个旧会话回放结果与 0.3.0 逐条相同。
+
 ## [0.3.0] — 2026-12-05
 
 第三类泄漏：模型用一个随手起名的标签，把开工前的独白整块包起来。
