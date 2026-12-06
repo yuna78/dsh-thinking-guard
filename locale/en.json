@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Thinking guard",
+    "description": "Some OpenAI-compatible relays leak a thinking model's chain-of-thought into assistant text (wrapped in literal <thinking>/<analysis> tags), and stream DeepSeek's native tool calls (DSML, <invoke>…) as text, which ends the turn early, or wrap a whole preamble in an invented tag such as <概述>. This plugin fixes both while streaming: leaked thinking and wrapped preambles become collapsed reasoning blocks; leaked tool-call markup is removed from the answer and, when the response carried no real tool call, emitted as real tool calls (toolMarkup: salvage; strip only removes it). Replay metadata is realigned so the markup is not replayed. It does not change model parameters or reroute the provider."
+  }
+}

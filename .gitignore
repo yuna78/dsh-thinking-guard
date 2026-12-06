@@ -1,0 +1,9 @@
+.DS_Store
+node_modules/
+*.log
+*.tmp
+# DSH dev-workflow runtime records (may contain local task text)
+.dsh-dev/
+# npm pack output
+dist/
+*.tgz

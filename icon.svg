@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Thinking guard">
+  <defs>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4f7cff"/>
+      <stop offset="1" stop-color="#2b4bd1"/>
+    </linearGradient>
+  </defs>
+  <path d="M32 3.5 55 12v19.5c0 14.2-9.6 24.6-23 29-13.4-4.4-23-14.8-23-29V12z"
+        fill="url(#shield)" stroke="#1b2f8a" stroke-width="1.6" stroke-linejoin="round"/>
+  <path d="M20 24h24a4 4 0 0 1 4 4v11a4 4 0 0 1-4 4H31l-8.4 6.2a1 1 0 0 1-1.6-.8V43H20a4 4 0 0 1-4-4V28a4 4 0 0 1 4-4z"
+        fill="#ffffff" opacity="0.94"/>
+  <g fill="#3b5bdb">
+    <circle cx="24.5" cy="33.5" r="2.6"/>
+    <circle cx="32" cy="33.5" r="2.6"/>
+    <circle cx="39.5" cy="33.5" r="2.6"/>
+  </g>
+  <path d="M20 24h24a4 4 0 0 1 4 4v11a4 4 0 0 1-4 4H31l-8.4 6.2a1 1 0 0 1-1.6-.8V43H20a4 4 0 0 1-4-4V28a4 4 0 0 1 4-4z"
+        fill="none" stroke="#1b2f8a" stroke-width="1.4" stroke-linejoin="round" opacity="0.55"/>
+</svg>

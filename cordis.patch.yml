@@ -1,0 +1,39 @@
+# dsh-plugin-thinking-guard bundle patch
+#
+# 只有一行 Host 插件。所有可调项都在 config 里，改完由 profile 的 patch 层覆盖，
+# 升级插件不会丢你的配置。
+#
+# mode:
+#   split —— 泄漏的思考被拆成独立的 reasoning 块（界面里显示为可折叠的「思考」），
+#            回答正文保持干净。默认，信息不丢。
+#   strip —— 直接丢弃泄漏的思考，只保留回答正文。
+# tags:
+#   被当作思考包裹的标签名，默认 thinking / analysis / thought（大小写不敏感）。
+# midStream:
+#   默认 false。只认「整块开头」的泄漏标签，也就是本次事故的形态。设成 true 后，
+#   正文中间出现的 <thinking> 也会被切开——代价是回答里讨论这个写法时会被误判。
+# toolMarkup:
+#   salvage —— 中转没解析出来、漏进正文的工具调用（DSML / <invoke> / <usage> 等）从正文删掉；
+#             这次响应没有真正的工具调用时，把它们补发成真正的工具调用，turn 不再提前结束。默认。
+#   strip   —— 只删不执行。
+#   off     —— 关掉这道过滤。
+# leadWrappers:
+#   默认 true。正文块一开头就被一个模型自造的标签（如 <概述>）整块包住时：后面紧跟工具调用
+#   或别的块 → 当作开工前的独白，变成思考块；整个回答就这一块 → 只去掉标签。false 关掉。
+# debug:
+#   每次改写时在 Host 日志里打一行 console.warn，排查用。
+
+- insert:
+    - id: dsh-thinking-guard
+      name: dsh-plugin-thinking-guard
+      config:
+        enabled: true
+        mode: split
+        tags:
+          - thinking
+          - analysis
+          - thought
+        midStream: false
+        toolMarkup: salvage
+        leadWrappers: true
+        debug: false

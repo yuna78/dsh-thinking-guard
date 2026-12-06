@@ -1,0 +1,64 @@
+# Changelog
+
+本文件记录 `dsh-plugin-thinking-guard` 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
+版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
+
+## [0.3.0] — 2026-12-05
+
+第三类泄漏：模型用一个随手起名的标签，把开工前的独白整块包起来。
+
+### Added
+
+- `lib/lead-wrapper.js`（`LeadWrapperGuard`）：正文块**一开头**就是一个标签、且这个标签把**整块**包住时，
+  按「后面跟什么」决定归属——后面还有工具调用或别的块，它是前言（reasoning）；响应到此为止，它就是答案，
+  只去掉标签、内容照常显示；闭合标签后还有正文，只去标签。HTML 元素名、大写开头的 JSX 组件、带属性的标签
+  不算自造包装；一直不闭合或包裹超过 8000 字时原样放行。
+- 配置 `leadWrappers`（默认 `true`），可单独关掉这道过滤。
+- `tags` 现在也接受中文标签名（例如 `思考`）。
+
+### Verified
+
+- 回放了另一个真实会话：`<概述>` 那条变成思考块、后面的建任务调用不受影响；在早先那个会话上，
+  这条规则只影响 3 条消息，且都是 `<bash>…</bash>` 草稿。
+
+## [0.2.0] — 2026-12-05
+
+第二类泄漏：中转没解析出来、以文本形式漏进正文的工具调用。
+
+### Added
+
+- `lib/tool-markup.js`（`ToolMarkupGuard`）：从正文里删除漏出的调用标记（DSML、`<invoke name="…">`、
+  `<usage tool="…">`、`<tool_call>{json}</tool_call>` 等），并把 DSML 被弄坏的 `<｜｜DSML｜｜>` 残渣一并清掉。
+- `toolMarkup: salvage`（默认）：本次响应没有任何真正的工具调用时，把格式完整的标记在 `finish` 之前补发成
+  真正的 tool-call 块，参数按 `string="false"` / 工具 schema 转类型；同一调用重复写多遍只执行一次。
+  已经有真调用时只删除、不执行。`strip` 只删不执行，`off` 关闭这道过滤。
+- 工具名必须命中本次请求 `tools` 里的真实工具，编造的名字与 `<bash>ls</bash>` 这类简写不动。
+- `lib/lead-wrapper.js`（`LeadWrapperGuard`）：整块被自己编的标签包住时按「形状 + 后面跟什么」判断——
+  后面还有别的块就当前言（reasoning），响应到此为止就去掉标签保留正文。
+- `ReplayAligner`：改写后同步对齐 adapter 的 replay 元数据（块数 / 块类型），消息仍按原生格式回放，
+  不再退化成丢掉思考的「外来消息」。
+
+### Fixed
+
+- 块开头出现孤立 `</thinking>`（思考通道已结束、标签却漏进正文）时，0.1.0 会把它当正文留着；
+  0.2.0 删掉它，并且 4000 字以内再出现一个 `</thinking>` 时把中间内容按思考处理。
+
+### Verified
+
+- 用某个真实的卡住会话的 669 条 assistant 消息回放：每条按 1 字符、7 字符、随机长度切成流喂给
+  `guardStream`。14 个提前收工的 turn 全部补发出工具调用，638 条正常消息字节不变，
+  几种切分方式结果完全一致，改写后正文里没有残留标记。
+
+## [0.1.0] — 2026-11-22
+
+首个版本：把漏进正文的 chain-of-thought 拆回 reasoning 块。
+
+### Added
+
+- `lib/guard.js`（`ThinkingGuard`）：挂在 `llm/stream` waterfall 上，在 agent loop 组装消息之前把
+  `<thinking>…</thinking>` / `<analysis>…</analysis>` / `<thought>…</thought>` 拆成独立的 reasoning 块，
+  一次改写同时修好实时显示、落盘消息与后续回放。
+- `mode: split`（默认，思考保留为可折叠的 reasoning）与 `mode: strip`（整段丢弃）。
+- 流式安全的标签识别：跨 delta 切断的标签也能认出，标签尾部前缀先扣住不当作正文发出。
+- `midStream: false`（默认）：只认整块开头的泄漏标签；正文里引用的字面 `<thinking>` 原样保留。
+- 纯正文回答走快路径、字节级不变；`finish` / `usage` / 工具调用顺序不变。

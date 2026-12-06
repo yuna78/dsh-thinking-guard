@@ -1,0 +1,10 @@
+# 提交到 awesome-dsh-plugin 的条目：data/plugins/yuna78__dsh-thinking-guard.yml
+# 一个文件就是全部投稿，README 是生成物，不要手改。
+# 只在 npm 上真正可安装（npm: 1）之后再提 PR；详见 dsh-plugin-open-source skill 的 §5。
+url: https://github.com/yuna78/dsh-thinking-guard
+name: yuna78/dsh-thinking-guard
+category: model
+description:
+  en: "Thinking guard for DSH: an OpenAI-compatible relay that leaks a thinking model's chain-of-thought into assistant text (as literal <thinking>/<analysis> tags, or wrapped in a tag the model invented) gets those blocks rewritten into collapsible reasoning, and tool calls the relay failed to parse (DSML, <invoke>, <usage>, <tool_call>) are removed from the answer and re-emitted as real tool calls before the turn ends — with replay metadata realigned so the leaked markup is never replayed as assistant text."
+  zh: "DSH 的思考护栏：OpenAI 兼容中转把思考模型的 chain-of-thought 漏进正文（<thinking>/<analysis> 字面标签，或模型自造标签包住整段前言）时，改回可折叠的思考块；中转没解析出来、漏成文本的工具调用（DSML、<invoke>、<usage>、<tool_call>）从正文删掉，并在这次响应没有真调用时补发成真正的工具调用，turn 不再提前结束；同时对齐回放元数据，泄漏的标记不会再作为正文回放。"
+# icon: https://raw.githubusercontent.com/yuna78/dsh-thinking-guard/main/icon.svg
