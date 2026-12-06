@@ -57,6 +57,10 @@ DSH 的 LLM 适配层只会从 `reasoning_content` / `reasoning` / `reasoning_te
 - 响应里已经有真正的工具调用时，正文里的伪调用只删除、不再执行（避免重复执行）。
 - `<｜｜DSML｜｜>…</｜｜DSML｜｜>` 这类残渣 token 被删掉，它们包着的自言自语（「emit」「go」）
   变成可折叠的思考块（`strip` 模式下直接丢弃）。
+- 标签名写错、连工具名都没写的调用（例如 `<issue><parameter name="command">…</parameter>…</invoke>`，
+  或不带 `name` 的 `<invoke>`）：只有当这组参数名**恰好只对得上一个**工具（参数都在它的 schema 里、
+  必填参数都写了）时才补发，对不上或对得上好几个就原样不动（0.4.1 起）。
+- 不带 `name`、后面也不是参数的 `<invoke>` 只删掉这个标签。
 - 代码块和行内代码里的标记一律不动；未知工具名、`<bash>ls</bash>` 这种简写、普通的尖括号也不动。
 - `max-tokens` / 出错 / 中断的响应不补发调用。
 
@@ -123,7 +127,7 @@ dsh plugin --profile <profile> add dsh-plugin-thinking-guard
 包还没上 npm 时，直接装 tarball：
 
 ```sh
-dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.0.tgz
+dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.1.tgz
 ```
 
 ## 配置（`cordis.patch.yml` 的 `config`）
@@ -146,6 +150,8 @@ dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.0.tgz
 - 只认标签形态的泄漏。如果中转把思考**裸着**塞进正文（没有标签），本插件不猜、不删。
 - 块开头出现孤立的 `</thinking>`（思考通道结束了、标签却漏进正文）时，它会被删掉；如果 4000 字以内
   又出现一个 `</thinking>`，两者之间的内容按思考处理。
+- 块开头的 `<thinking` 丢了 `>`、直接接着中文（例如 `<thinking两件事都做完了。`）时，只删掉这个残缺的标签，
+  后面的内容照常作为回答显示（0.4.1 起）。
 - 0.1.0 拆出 reasoning 块后 replay 元数据会对不上，pi-ai 会把整条消息降级、丢掉思考。0.2.0 起
   插件在 `finish` 上重新对齐元数据：原有块保留原条目，新块用普通条目，拆出的思考沿用本条消息
   已有的 `thinkingSignature`。对不上的 envelope（例如块数本来就不一致）原样放行。
@@ -153,8 +159,10 @@ dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.0.tgz
   工具本身拒绝，并把错误交回模型，比 turn 停下来强；不放心可以把 `toolMarkup` 设成 `strip`。
 - 正文里**不加反引号**直接写 `<invoke name="真实工具名">` 又不闭合时，这个开标签会被删掉。
   讨论这种写法请放进行内代码或代码块。
-- 自造标签只在「块开头 + 包住整块」时处理；出现在正文中间的（例如 `<original_code>…</original_code>`、
-  单独一个 `<continue>`）不处理，没有可靠规则区分它们和正常 XML。
+- 自造标签只在「块开头 + 包住整块」时处理；出现在正文中间的（例如 `<original_code>…</original_code>`）
+  不处理，没有可靠规则区分它们和正常 XML。整块正文只有一个孤零零的标签（`<continue>`、`</continue>`）时，
+  后面还有别的块就丢掉，整个回答只有它就原样保留（0.4.1 起）。
+- 已经有真调用的回答里，正文中 `<bash>ls</bash>` 这类简写草稿仍会显示；turn 不受影响，只是不好看。
 - 回答开头不加代码块、直接写一个自定义元素（例如 `<my-widget>…</my-widget>`）并包住整个回答时，
   标签会被去掉。展示代码请放进代码块。
 - 只有一种情况会改 `finish`：回答被第四道过滤截断、且原本是撞上输出上限结束的。其余情况不改 `finish`、`usage`、

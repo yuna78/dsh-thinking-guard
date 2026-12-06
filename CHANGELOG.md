@@ -3,6 +3,24 @@
 本文件记录 `dsh-plugin-thinking-guard` 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.4.1] — 2026-12-06
+
+回放同一个长会话时还剩下的几种残留。
+
+### Fixed
+
+- 标签名写错、连工具名都没写的调用：`<issue><parameter name="command">…</parameter>…</invoke>`，或不带 `name` 的
+  `<invoke>`。按参数名找工具，**恰好只有一个**工具对得上（参数都在它的 schema 里、必填参数都写了）才补发，
+  否则原样不动。这类响应以前会让 turn 停下。
+- 不带 `name`、后面也不是参数的 `<invoke>` 只删掉标签。
+- 块开头的 `<thinking` 丢了 `>`、直接接着中文时，只删掉这个残缺标签，后面照常作为回答显示。
+- 整块正文只有一个孤零零的标签（`<continue>`、`</continue>`）：后面还有别的块就丢掉，整个回答只有它就保留。
+
+### Verified
+
+- 回放那个长会话（766 条 assistant 消息）：只有这 4 条消息的输出变了，卡住的 turn 从 15 个救回 14 个变成 15 个全救回；
+  1/7/随机字符切流结果一致。另一个会话输出不变。
+
 ## [0.4.0] — 2026-12-06
 
 第四类泄漏：中转把对话压成带标签的文字记录后，模型顺着记录替用户往下编，一直写到输出上限。

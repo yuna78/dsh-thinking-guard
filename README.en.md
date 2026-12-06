@@ -56,6 +56,10 @@ The second stage (`lib/tool-markup.js`) runs in the same `llm/stream` waterfall 
 - When the response already has a real tool call, pseudo-calls in the text are deleted, not executed.
 - `<｜｜DSML｜｜>…</｜｜DSML｜｜>` residue tokens are removed, and the self-talk they wrapped ("emit", "go")
   becomes a collapsed reasoning block (dropped entirely in `strip` mode).
+- A call with a misspelled tag and no tool name (`<issue><parameter name="command">…</parameter>…</invoke>`,
+  or an `<invoke>` without `name`) is salvaged only when its parameter names fit **exactly one** tool (every
+  parameter is in that tool's schema and every required one is present); otherwise it is left alone (0.4.1+).
+- An `<invoke>` with no `name` and no parameters after it only loses the tag.
 - Markup inside code fences and inline code is never touched; unknown tool names, shorthands like
   `<bash>ls</bash>` and ordinary angle brackets are left alone.
 - Responses that ended with `max-tokens` / an error / an abort get no salvaged calls.
@@ -131,7 +135,7 @@ dsh plugin --profile <profile> add dsh-plugin-thinking-guard
 Or install from a tarball when the package is not on the registry yet:
 
 ```sh
-dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.0.tgz
+dsh plugin --profile <profile> add ./dsh-plugin-thinking-guard-0.4.1.tgz
 ```
 
 
@@ -155,6 +159,8 @@ Configuration is overridden by the profile's patch layer, so upgrades never lose
 - Only tag-shaped leaks. If a relay dumps reasoning into the text **bare**, the plugin neither guesses nor deletes.
 - A stray `</thinking>` at the start of a block is removed; if another `</thinking>` appears within 4000
   characters, the text between them is treated as thinking.
+- A leading `<thinking` that lost its `>` and runs straight into CJK text (`<thinking两件事都做完了。`) loses
+  just the broken tag; the rest stays visible as the answer (0.4.1+).
 - 0.1.0 split thinking into a new block without fixing replay metadata, so pi-ai downgraded the message and
   lost the thinking. From 0.2.0 the plugin realigns metadata at `finish`: existing blocks keep their entries,
   new blocks get ordinary ones, and split thinking reuses the message's `thinkingSignature`. Envelopes it
@@ -165,8 +171,11 @@ Configuration is overridden by the profile's patch layer, so upgrades never lose
 - An unclosed `<invoke name="<a real tool>">` written in prose without backticks loses its opening tag.
   Discuss such syntax inside inline code or a fenced block.
 - Tags the model invented for other purposes are only handled when they open the block and wrap all of it;
-  one that appears in the middle of the text (`<original_code>…</original_code>`, a lone `<continue>`) is
-  left alone — no reliable rule separates it from ordinary XML.
+  one that appears in the middle of the text (`<original_code>…</original_code>`) is left alone — no reliable
+  rule separates it from ordinary XML. A text block that is a single bare tag (`<continue>`, `</continue>`) is
+  dropped when more blocks follow, and kept when it is the whole response (0.4.1+).
+- In a response that already has real calls, shorthand drafts such as `<bash>ls</bash>` still show in the
+  text; the turn is unaffected, it just looks untidy.
 - An answer that starts with a custom element (`<my-widget>…</my-widget>`) wrapping the entire response
   loses its tags. Put such code in a fenced block.
 - `finish` changes in one case only: the fourth stage cut the reply and it had ended at the output limit.

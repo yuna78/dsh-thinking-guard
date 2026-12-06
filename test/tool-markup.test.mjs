@@ -436,3 +436,59 @@ test('fakeTurns false leaves turns alone; toolMarkup off still cuts them', async
   assert.ok(!onlyTurns.view[0].text.includes('user_message'))
   assert.deepEqual(onlyTurns.finish.reason, { kind: 'stop' })
 })
+
+// ---- misnamed calls, broken thinking tag, lone tags ---------------------------
+
+const MISNAMED = '<issue>\n\n<parameter name="command">cd ws && python3 - <<\'PY\'\nprint("已写入")\nPY</parameter>\n'
+  + '<parameter name="description">Write verbatim brief and reviewer output into record</parameter>\n</invoke>'
+
+test('a misnamed call (<issue>…</invoke>) runs as the one tool its parameters fit', async () => {
+  for (const size of [1, 4, 1000]) {
+    const { view, finish } = await run(response(MISNAMED, { size, replayState: {
+      response: { kind: 'pi-ai', version: 2, api: 'a', provider: 'p', model: 'm', stopReason: 'stop' },
+      blocks: [{ type: 'text' }],
+    } }))
+    assert.deepEqual(view, [{
+      type: 'tool-call',
+      name: 'bash',
+      args: { command: 'cd ws && python3 - <<\'PY\'\nprint("已写入")\nPY', description: 'Write verbatim brief and reviewer output into record' },
+    }], `size ${size}`)
+    assert.equal(finish.replayState.response.stopReason, 'toolUse')
+  }
+})
+
+test('misnamed calls whose parameters fit no tool, or several, stay text', async () => {
+  const none = '示例：<step>\n<parameter name="url">https://x</parameter>\n</step>'
+  assert.deepEqual((await run(response(none))).view, [{ type: 'text', text: none }])
+  const twoFit = '说明：<shot>\n<parameter name="file_path">a.png</parameter>\n</shot>'
+  const tools = [...TOOLS, { name: 'read_image', parameters: { type: 'object', properties: { file_path: { type: 'string' } }, required: ['file_path'] } }]
+  assert.deepEqual((await run(response(twoFit), { tools })).view, [{ type: 'text', text: twoFit }])
+  const empty = '看 <list></list> 这个标签。'
+  assert.deepEqual((await run(response(empty))).view, [{ type: 'text', text: empty }])
+})
+
+test('a nameless <invoke> loses its tag; with parameters it runs as the fitting tool', async () => {
+  const prose = '先看导入。\n\n<invoke>现在补上导入语句，并加上转圈需要的 CSS。'
+  assert.deepEqual((await run(response(prose))).view, [{ type: 'text', text: '先看导入。\n\n现在补上导入语句，并加上转圈需要的 CSS。' }])
+  const call = '<invoke>\n<parameter name="file_path">a.js</parameter>\n<parameter name="limit">5</parameter>\n</invoke>'
+  assert.deepEqual((await run(response(call))).view, [{ type: 'tool-call', name: 'read', args: { file_path: 'a.js', limit: 5 } }])
+})
+
+test('a thinking tag that lost its ">" is dropped and the answer stays visible', async () => {
+  for (const size of [1, 3, 1000]) {
+    const { view } = await run(response('<thinking两件事都做完了。\n\n## 一、先说结论', { size }))
+    assert.deepEqual(view, [{ type: 'text', text: '两件事都做完了。\n\n## 一、先说结论' }], `size ${size}`)
+  }
+  for (const text of ['<thinkingabout> 是自定义元素。', '<thinking 后面是空格。']) {
+    assert.deepEqual((await run(response(text))).view, [{ type: 'text', text }], text)
+  }
+})
+
+test('a text block that is one bare tag is dropped when more follows, kept when it is all there is', async () => {
+  for (const tag of ['<continue>', '</continue>', '\n</continue>\n']) {
+    const { view } = await run(response(tag, { extra: CREATE, finish: 'tool-calls' }))
+    assert.deepEqual(view, [{ type: 'tool-call', name: 'read', args: { file_path: 'a' } }], JSON.stringify(tag))
+  }
+  assert.deepEqual((await run(response('</continue>'))).view, [{ type: 'text', text: '</continue>' }])
+  assert.deepEqual((await run(response('</div>', { extra: CREATE, finish: 'tool-calls' }))).view[0], { type: 'text', text: '</div>' })
+})

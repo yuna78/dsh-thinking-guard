@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-thinking-guard",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": false,
   "description": "Thinking guard for DeepSeek Harness: rewrite chain-of-thought and leaked tool-call markup that an OpenAI-compatible relay put into assistant text back into reasoning blocks and real tool calls. 把漏进正文的思考与伪工具调用还原成真正的 reasoning / tool call。",
   "type": "module",
